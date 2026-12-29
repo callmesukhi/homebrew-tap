@@ -1,17 +1,33 @@
 class MigrationMachine < Formula
   desc "Move your Mac setup to a new machine without Migration Assistant"
   homepage "https://migration-machine.callmesukhi.com"
-  url "https://github.com/callmesukhi/migration-machine/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "113e9f2eb0eea5c4cd50e76ff03a4d4ca5fe6c61802837968addc213a3237421"
+  url "https://github.com/callmesukhi/migration-machine/releases/download/v0.2.1/migration-machine-v0.2.1.tar.gz"
+  sha256 "1e6f906326f80247902b1b5f4851e21714542776f9f90d83b3e3e0fad2e6eb0f"
   license "MIT"
-  head "https://github.com/callmesukhi/migration-machine.git", branch: "main"
+
+  head do
+    url "https://github.com/callmesukhi/migration-machine.git", branch: "main"
+    depends_on "go" => :build
+  end
 
   depends_on :macos
 
-  # No build step: this is plain bash. We stage the tool under libexec and put a
-  # thin launcher on PATH so `migrate` resolves its own lib/, steps/, manifests/.
+  # The tool is plain bash: stage it under libexec and put a thin launcher on PATH
+  # so `migrate` resolves its own lib/, steps/, manifests/. `migrate send` and
+  # `receive` also need the transfer helper, bin/mm-link. A release asset
+  # (v0.2.0 and later) ships it prebuilt for Apple silicon and Intel; a --HEAD
+  # install builds it from link/ with Go.
   def install
     libexec.install "migrate", "lib", "steps", "manifests", "docs"
+    if File.exist?("bin/mm-link")
+      (libexec/"bin").install "bin/mm-link"
+    elsif build.head?
+      ENV["CGO_ENABLED"] = "0"
+      cd "link" do
+        system "go", "build", "-trimpath", "-ldflags", "-s -w -X main.version=HEAD",
+               "-o", libexec/"bin/mm-link", "."
+      end
+    end
     (bin/"migrate").write <<~SH
       #!/bin/bash
       exec /bin/bash "#{libexec}/migrate" "$@"
@@ -31,5 +47,8 @@ class MigrationMachine < Formula
 
   test do
     assert_match "migration-machine", shell_output("#{bin}/migrate version")
+    if (libexec/"bin/mm-link").exist?
+      assert_match "protocol", shell_output("#{libexec}/bin/mm-link version")
+    end
   end
 end
